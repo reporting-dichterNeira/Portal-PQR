@@ -5,6 +5,10 @@ window.PQRReports = (() => {
   const statusRows = rows => rows.map(row => ({ ...row, name: statusLabel(row.name) }));
   const closedStatuses = new Set(['Cerrado','No Aplica']);
   const requestType = ticket => ticket.requestType || (ticket.code?.startsWith('EDC-') ? 'EDC' : ticket.directRedigitation || ticket.code?.startsWith('RDG-') ? 'RDG' : 'PQR');
+  const ticketStatus = ticket => ticket.status==='Pendiente de Redigitación' && requestType(ticket)==='EDC'
+    ? 'Pendiente de edición' : ticket.status;
+  const ticketStatusLabel = ticket => statusLabel(ticketStatus(ticket));
+  const statusOptions = tickets => [...new Set(tickets.map(ticketStatus).filter(Boolean))].sort().map(v=>[v,statusLabel(v)]);
   const requestLabels = {PQR:'PQR',RDG:'Redigitación',EDC:'Edición'};
   function intakeType(ticket){
     if(Object.hasOwn(requestLabels,ticket.originalRequestType))return ticket.originalRequestType;
@@ -34,7 +38,7 @@ window.PQRReports = (() => {
     }
     return [...counts].map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,'es'));
   };
-  const filterTickets = (tickets,filters={}) => tickets.filter(t => Object.entries({country:t.country,study:t.client,month:t.reportingMonth||String(t.createdAt||'').slice(0,7),origin:t.origin||'platform',status:t.status,analyst:t.analystName||t.validatorPersonId||'',type:requestType(t),requester:internalRequester(t)}).every(([key,value])=>!filters[key]||filters[key]==='all'||(Array.isArray(filters[key])?(!filters[key].length||filters[key].includes(value)):filters[key]===value)));
+  const filterTickets = (tickets,filters={}) => tickets.filter(t => Object.entries({country:t.country,study:t.client,month:t.reportingMonth||String(t.createdAt||'').slice(0,7),origin:t.origin||'platform',status:ticketStatus(t),analyst:t.analystName||t.validatorPersonId||'',type:requestType(t),requester:internalRequester(t)}).every(([key,value])=>!filters[key]||filters[key]==='all'||(Array.isArray(filters[key])?(!filters[key].length||filters[key].includes(value)):filters[key]===value)));
   const breakdown = (tickets,field) => group(tickets,field).map(({name})=>{
     const own=tickets.filter(t=>String(t[field]||'Sin clasificar').trim()===name);
     const closed=own.filter(t=>closedStatuses.has(t.status)).length;
@@ -147,7 +151,7 @@ window.PQRReports = (() => {
       verification:tickets.filter(t=>t.status==='Pendiente de Verificación').length,
       adjudicable:decided.filter(t=>t.area&&!/^(no\s*aplica|n\/?a)$/i.test(t.area.trim())).length,
       avgClosure,tipologies:group(decided,'tipology'),areas:group(decided,'area'),
-      statuses:group(tickets,'status'),countries:group(tickets,'country'),studies:group(tickets,'client'),
+      statuses:group(tickets.map(t=>({status:ticketStatus(t)})),'status'),countries:group(tickets,'country'),studies:group(tickets,'client'),
       direct:tickets.filter(t=>t.directRedigitation).length,fieldRedigit:tickets.filter(t=>t.redigitType==='Campo').length,
       validators,redigitators,operation
     };
@@ -178,7 +182,7 @@ window.PQRReports = (() => {
       <section class="metrics dashboard-metrics detail-metrics" aria-label="Indicadores detallados">${metric('Solicitudes del segmento',fmt(s.total))}${metric('Tasa de cierre',`${pct(s.closed,s.total)}%`,`${fmt(s.closed)} cerradas`)}${metric('En gestión',fmt(s.open))}${metric('Aplican',fmt(s.aplica),`${pct(s.aplica,s.decided)}% de dictámenes`)}${metric('No aplican',fmt(s.noAplica))}${metric('Redigitación pendiente',fmt(s.redigit))}${metric('Verificación pendiente',fmt(s.verification))}${metric('Cierre promedio',s.avgClosure===null?'—':`${s.avgClosure} h`)}${metric('Solicitudes directas',fmt(s.direct))}</section>
       <section class="manager-grid" aria-label="Gráficas de indicadores detallados"><article class="card manager-card"><div class="card-heading"><h2>Estado del segmento</h2><small>Distribución actual</small></div>${bars(statusRows(s.statuses),'#0d5cab')}</article><article class="card manager-card"><div class="card-heading"><h2>Tipologías</h2><small>Casos dictaminados</small></div>${bars(s.tipologies,'#6d37a9')}</article><article class="card manager-card"><div class="card-heading"><h2>Áreas adjudicables</h2><small>Responsabilidad asignada</small></div>${bars(s.areas,'#14a83b')}</article></section>
       <section class="manager-grid" aria-label="Comparativo por país y estudio"><article class="card manager-card"><div class="card-heading"><h2>Desglose por país</h2><small>Volumen y resultado</small></div>${breakdownTable(breakdown(tickets,'country'))}</article><article class="card manager-card"><div class="card-heading"><h2>Desglose por estudio</h2><small>Volumen y resultado</small></div>${breakdownTable(breakdown(tickets,'client'))}</article></section>
-      <section class="card manager-card"><div class="card-heading"><h2>Casos incluidos en el análisis</h2><small>${fmt(tickets.length)} solicitudes</small></div><div class="table-wrap"><table class="table detail-table"><thead><tr><th>Radicado</th>${withRequester?'<th>Comercial / solicitante</th>':''}<th>País</th><th>Estudio</th><th>Estado</th><th>Dictamen</th><th>Tipología</th><th>Auditoría</th></tr></thead><tbody>${tickets.slice().sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt)).map(t=>`<tr><td>${escapeHtml(t.code)}<div class="actions"><button class="ghost" data-action="complete-data" data-id="${escapeHtml(t.id)}">${t.hasManualData?'Editar datos':'Corregir datos'}</button>${t.manualEntry&&t.createdBy===filters.currentUserId?`<button class="secondary" data-action="edit-manual-pqr" data-id="${escapeHtml(t.id)}">Editar radicación</button>`:''}</div>${t.externalTicketId?`<small>Ticket de origen: ${escapeHtml(t.externalTicketId)}</small>`:''}</td>${withRequester?requesterCell(t):''}<td>${escapeHtml(t.country)}</td><td>${escapeHtml(t.client)}</td><td>${escapeHtml(statusLabel(t.status))}</td><td>${escapeHtml(requestType(t)==='EDC'?editOutcome(t):t.applies||'Pendiente')}</td><td>${escapeHtml(t.tipology||'—')}</td>${window.PQRAudits?.cell(t,filters.auditLookup)||'<td>Sin consultar</td>'}</tr>`).join('')||`<tr><td colspan="${withRequester?8:7}">No hay solicitudes para esta selección.</td></tr>`}</tbody></table></div></section>`;
+      <section class="card manager-card"><div class="card-heading"><h2>Casos incluidos en el análisis</h2><small>${fmt(tickets.length)} solicitudes</small></div><div class="table-wrap"><table class="table detail-table"><thead><tr><th>Radicado</th>${withRequester?'<th>Comercial / solicitante</th>':''}<th>País</th><th>Estudio</th><th>Estado</th><th>Dictamen</th><th>Tipología</th><th>Auditoría</th></tr></thead><tbody>${tickets.slice().sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt)).map(t=>`<tr><td>${escapeHtml(t.code)}<div class="actions"><button class="ghost" data-action="complete-data" data-id="${escapeHtml(t.id)}">${t.hasManualData?'Editar datos':'Corregir datos'}</button>${t.manualEntry&&t.createdBy===filters.currentUserId?`<button class="secondary" data-action="edit-manual-pqr" data-id="${escapeHtml(t.id)}">Editar radicación</button>`:''}</div>${t.externalTicketId?`<small>Ticket de origen: ${escapeHtml(t.externalTicketId)}</small>`:''}</td>${withRequester?requesterCell(t):''}<td>${escapeHtml(t.country)}</td><td>${escapeHtml(t.client)}</td><td>${escapeHtml(ticketStatusLabel(t))}</td><td>${escapeHtml(requestType(t)==='EDC'?editOutcome(t):t.applies||'Pendiente')}</td><td>${escapeHtml(t.tipology||'—')}</td>${window.PQRAudits?.cell(t,filters.auditLookup)||'<td>Sin consultar</td>'}</tr>`).join('')||`<tr><td colspan="${withRequester?8:7}">No hay solicitudes para esta selección.</td></tr>`}</tbody></table></div></section>`;
   }
   function render(tickets,users,staff,filters={}) {
     const selected=filterTickets(tickets,filters);
@@ -187,7 +191,7 @@ window.PQRReports = (() => {
     const view=['details','pending'].includes(filters.view)?filters.view:'overview';
     const select=(key,label,values)=>multipleFilter('manager',key,label,values,filters[key]);
     const studies=['KO moderno','KO tradicional','Lindley'].map(name=>[name,name]);
-    const values=field=>field==='client'?studies:group(tickets,field).map(r=>[r.name,r.name]);
+    const values=field=>field==='client'?studies:field==='status'?statusOptions(tickets):group(tickets,field).map(r=>[r.name,r.name]);
     const months=[...new Set(tickets.map(t=>t.reportingMonth).filter(Boolean))].sort().reverse().map(m=>[m,m]);
     const analysts=[...new Map(tickets.map(t=>[t.analystName||t.validatorPersonId,t.analystName||staff.validators?.find(v=>v.id===t.validatorPersonId)?.name]).filter(([id,name])=>id&&name)).entries()];
     const shell=`<div class="topline manager-title"><div><span class="eyebrow">GERENCIA · SOLICITUDES</span><h1>Dashboard de gestión</h1><p class="sub">PQR históricas y solicitudes de la plataforma, con origen identificado.</p></div><div><div class="actions export-actions"><button class="ghost" data-action="export-pdf">Descargar PDF ejecutivo</button><button class="secondary" data-action="export-summary">Excel resumen</button><button class="primary" data-action="export-cases">Excel casos</button></div><p id="export-status" class="export-status" role="status" aria-live="polite"></p></div></div><nav class="manager-tabs" aria-label="Hojas de Gerencia">${[['overview','Resumen ejecutivo'],['details','Indicadores detallados'],['pending','Datos por completar']].map(([key,label])=>`<button class="${view===key?'active':''}" data-action="manager-view" data-manager-view="${key}" aria-current="${view===key?'page':'false'}">${label}</button>`).join('')}</nav><section class="card manager-global-filters" aria-label="Filtros del dashboard">${select('country','País',values('country'))}${select('study','Estudio',values('client'))}${select('month','Mes de auditoría',months)}${select('origin','Origen',[['historical','Histórico (Excel)'],['platform','Plataforma']])}${select('type','Tipo de solicitud',Object.entries(requestLabels))}${filters.scope==='internal'?multipleStatusFilter('manager',values('status'),filters.status):select('status','Estado',values('status').map(([v])=>[v,statusLabel(v)]))}${select('analyst','Analista de PQR',analysts)}${withRequester?select('requester','Comercial / solicitante',requesterOptions(tickets)):''}<div><button class="ghost" data-action="reset-manager-filters">Limpiar filtros</button><small role="status">${fmt(selected.length)} de ${fmt(tickets.length)} solicitudes</small></div><p class="sub full">Mes = Ola de Databricks; si no cruza, mes del Excel en históricos y fecha de radicación en plataforma. Las correcciones manuales tienen prioridad y quedan identificadas. El histórico se conserva cerrado y no genera avisos ni SLA.</p></section>`;
@@ -211,14 +215,19 @@ window.PQRReports = (() => {
       </section>
       <section class="card manager-card"><div class="card-heading"><h2>Gestión por Analista de PQR</h2><small>Casos asignados, dictaminados y cerrados</small></div><div class="table-wrap"><table class="table manager-table"><thead><tr><th>Analista de PQR</th><th>Asignadas</th><th>Dictaminadas</th><th>Cerradas</th></tr></thead><tbody>${validatorRows||'<tr><td colspan="4">No hay Analistas de PQR registrados.</td></tr>'}</tbody></table></div></section>
       <section class="card manager-card"><div class="card-heading"><h2>Gestión por redigitador</h2><small>Incluye Validación, Campo y solicitudes sin asignar</small></div><div class="table-wrap"><table class="table manager-table"><thead><tr><th>Redigitador</th><th>Asignadas</th><th>Atendidas</th><th>Casos de redigitación</th><th>Redigitadas</th><th>Ediciones</th><th>Ediciones respondidas</th><th>Cerradas</th></tr></thead><tbody>${redigitatorRows||'<tr><td colspan="8">No hay redigitadores registrados.</td></tr>'}</tbody></table></div></section>
-      <section class="card manager-card"><div class="card-heading"><div><h2>Detalle de solicitudes</h2><small id="dashboard-filter-count">${fmt(selected.length)} de ${fmt(selected.length)} casos</small></div><small>Estado y demás filtros: panel superior</small></div><div class="table-wrap"><table class="table manager-table"><thead><tr><th>Radicado</th>${withRequester?'<th>Comercial / solicitante</th>':''}<th>Cliente</th><th>País</th><th>Estado</th><th>Dictamen</th><th>Auditoría</th></tr></thead><tbody>${recent.map(t=>`<tr data-case-status="${escapeHtml(t.status)}"><td>${escapeHtml(t.code)}<div class="actions"><button class="ghost" data-action="complete-data" data-id="${escapeHtml(t.id)}">${t.hasManualData?'Editar datos':'Corregir datos'}</button>${t.manualEntry&&t.createdBy===filters.currentUserId?`<button class="secondary" data-action="edit-manual-pqr" data-id="${escapeHtml(t.id)}">Editar radicación</button>`:''}</div>${t.externalTicketId?`<small>Ticket de origen: ${escapeHtml(t.externalTicketId)}</small>`:''}<small>${escapeHtml(asDate(t.createdAt))}</small></td>${withRequester?requesterCell(t):''}<td>${escapeHtml(t.client)}</td><td>${escapeHtml(t.country)}</td><td>${escapeHtml(statusLabel(t.status))}</td><td>${escapeHtml(requestType(t)==='EDC'?editOutcome(t):t.applies||(requestType(t)==='RDG'?'Redigitación directa':'Pendiente'))}</td>${window.PQRAudits?.cell(t,filters.auditLookup)||'<td>Sin consultar</td>'}</tr>`).join('')||`<tr><td colspan="${withRequester?7:6}">Aún no hay solicitudes radicadas.</td></tr>`}</tbody></table></div></section>`;
+      <section class="card manager-card"><div class="card-heading"><div><h2>Detalle de solicitudes</h2><small id="dashboard-filter-count">${fmt(selected.length)} de ${fmt(selected.length)} casos</small></div><small>Estado y demás filtros: panel superior</small></div><div class="table-wrap"><table class="table manager-table"><thead><tr><th>Radicado</th>${withRequester?'<th>Comercial / solicitante</th>':''}<th>Cliente</th><th>País</th><th>Estado</th><th>Dictamen</th><th>Auditoría</th></tr></thead><tbody>${recent.map(t=>`<tr data-case-status="${escapeHtml(t.status)}"><td>${escapeHtml(t.code)}<div class="actions"><button class="ghost" data-action="complete-data" data-id="${escapeHtml(t.id)}">${t.hasManualData?'Editar datos':'Corregir datos'}</button>${t.manualEntry&&t.createdBy===filters.currentUserId?`<button class="secondary" data-action="edit-manual-pqr" data-id="${escapeHtml(t.id)}">Editar radicación</button>`:''}</div>${t.externalTicketId?`<small>Ticket de origen: ${escapeHtml(t.externalTicketId)}</small>`:''}<small>${escapeHtml(asDate(t.createdAt))}</small></td>${withRequester?requesterCell(t):''}<td>${escapeHtml(t.client)}</td><td>${escapeHtml(t.country)}</td><td>${escapeHtml(ticketStatusLabel(t))}</td><td>${escapeHtml(requestType(t)==='EDC'?editOutcome(t):t.applies||(requestType(t)==='RDG'?'Redigitación directa':'Pendiente'))}</td>${window.PQRAudits?.cell(t,filters.auditLookup)||'<td>Sin consultar</td>'}</tr>`).join('')||`<tr><td colspan="${withRequester?7:6}">Aún no hay solicitudes radicadas.</td></tr>`}</tbody></table></div></section>`;
   }
 
-  const typeHeaders=['Tipo de solicitud','Al radicar','Tipo actual','Aplica','No aplica','Sin resultado'];
+  const typeHeaders=['Tipo de solicitud','Al radicar','Tipo actual','Aplica','% aplica','No aplica','Sin resultado'];
   const outcomeNote='Edición: Aplica si se realizó el cambio. No aplica si se confirmó que no se editó.';
+  const percentNote='% aplica = Aplica / (Aplica + No aplica).';
+  function applyRate(row){
+    const answered=row.yes+row.no;
+    return answered?row.yes/answered:null;
+  }
   function typeValues(row){
     return [row.label,fmt(row.received),fmt(row.current),...(row.type==='RDG'?
-      ['—','—','—']:[fmt(row.yes),fmt(row.no),fmt(row.unanswered)])];
+      ['—','—','—','—']:[fmt(row.yes),applyRate(row)===null?'—':new Intl.NumberFormat('es-CO',{style:'percent',maximumFractionDigits:1}).format(applyRate(row)),fmt(row.no),fmt(row.unanswered)])];
   }
   function redigitationNote(s){
     return `Casos del flujo de redigitación: ${fmt(s.redigitationTotal)} (${fmt(s.redigitations)} de tipo Redigitación y ${fmt(s.pqrToRedigit)} PQR remitidas). ${fmt(s.redigitToEdition)} redigitaciones de origen pasaron a edición.`;
@@ -232,7 +241,7 @@ window.PQRReports = (() => {
     return `<section class="card manager-card"><div class="card-heading"><h2>Solicitudes y resultados por tipo</h2></div>
       <div class="table-wrap"><table class="table manager-table"><thead><tr>${typeHeaders.map(label=>`<th scope="col">${label}</th>`).join('')}</tr></thead>
       <tbody>${rowHtml}</tbody></table></div>
-      <p class="sub">«Al radicar» usa el tipo original o el prefijo del radicado. Los resultados corresponden al tipo actual. ${outcomeNote}</p>
+      <p class="sub">«Al radicar» usa el tipo original o el prefijo del radicado. Los resultados corresponden al tipo actual. ${outcomeNote} ${percentNote}</p>
       <p><strong>${operationNote(s)}</strong></p><p>${redigitationNote(s)}</p></section>`;
   }
 
@@ -254,7 +263,7 @@ window.PQRReports = (() => {
     kpi(cardX[3],59,cardW,'Sin gestión',fmt(s.pending),'Pendientes',pink);
     kpi(cardX[4],59,cardW,'Requieren redigitación',fmt(s.redigitationTotal),'Incluye PQR remitidas',blue);
     panel(16,94,265,86);
-    const columns=[22,106,146,186,226,275];
+    const columns=[22,91,129,165,200,235,275];
     doc.setFont('helvetica','bold');doc.setFontSize(11);doc.setTextColor(...ink);
     doc.text('Solicitudes y resultados por tipo',22,104);
     doc.setFontSize(8);
@@ -267,7 +276,7 @@ window.PQRReports = (() => {
     });
     doc.setFontSize(8);doc.setTextColor(...muted);
     doc.text('Al radicar: tipo original o prefijo del radicado. Resultados: tipo actual.',22,151);
-    doc.text(outcomeNote,22,158);
+    doc.text(fit(outcomeNote+' '+percentNote,253,8),22,158);
     doc.text(fit(operationNote(s),253,8),22,165);
     doc.text(fit(redigitationNote(s),253,8),22,172);
     doc.addPage();header('Indicadores detallados',2);
@@ -289,7 +298,7 @@ window.PQRReports = (() => {
     const s=summarize(tickets,users,staff),rows=[
       ['Portal PQR - Resumen de gestión'],['Generado',new Date().toLocaleString('es-CO')],['Mes de auditoría',filterLabel(filters.month)],['Origen',filterLabel(filters.origin)],['País',filterLabel(filters.country)],['Estudio',filterLabel(filters.study)],[],
       ['Indicador','Valor'],['Solicitudes radicadas',s.total],['En gestión',s.open],['Cerradas',s.closed],['Aplican',s.aplica],['No aplican',s.noAplica],['Pendientes de redigitación',s.redigit],['Pendientes de verificación',s.verification],['Con área adjudicable',s.adjudicable],['Tiempo medio de cierre (horas)',s.avgClosure??'Sin cierres'],[],
-      ['Tipología','Casos'],...s.tipologies.map(x=>[x.name,x.count]),[],['Área adjudicable','Casos'],...s.areas.map(x=>[x.name,x.count]),[],['Estado','Casos'],...s.statuses.map(x=>[statusLabel(x.name),x.count]),[],['Analista de PQR','Asignadas','Dictaminadas','Cerradas'],...s.validators.map(v=>[v.name,v.assigned,v.decided,v.closed]),[],typeHeaders,...s.byType.map(r=>[r.label,r.received,r.current,...(r.type==='RDG'?['','','']:[r.yes,r.no,r.unanswered])]),[redigitationNote(s)],[operationNote(s)],[outcomeNote],[],['Redigitador','Casos de redigitación','Redigitadas','Ediciones','Ediciones respondidas','Cerradas'],...s.redigitators.map(v=>[v.name,v.redigitations,v.completed,v.edits,v.editsAnswered,v.closed])
+      ['Tipología','Casos'],...s.tipologies.map(x=>[x.name,x.count]),[],['Área adjudicable','Casos'],...s.areas.map(x=>[x.name,x.count]),[],['Estado','Casos'],...s.statuses.map(x=>[statusLabel(x.name),x.count]),[],['Analista de PQR','Asignadas','Dictaminadas','Cerradas'],...s.validators.map(v=>[v.name,v.assigned,v.decided,v.closed]),[],typeHeaders,...s.byType.map(r=>[r.label,r.received,r.current,...(r.type==='RDG'?['','','','']:[r.yes,typeValues(r)[4],r.no,r.unanswered])]),[redigitationNote(s)],[operationNote(s)],[outcomeNote],[percentNote],[],['Redigitador','Casos de redigitación','Redigitadas','Ediciones','Ediciones respondidas','Cerradas'],...s.redigitators.map(v=>[v.name,v.redigitations,v.completed,v.edits,v.editsAnswered,v.closed])
     ];
     const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:36},{wch:20},{wch:19},{wch:16}];XLSX.utils.book_append_sheet(wb,ws,'Resumen');XLSX.writeFile(wb,`PQR_resumen_${new Date().toISOString().slice(0,10)}.xlsx`);
   }
@@ -307,7 +316,7 @@ window.PQRReports = (() => {
     const rows=tickets.map(t=>{
       const events=(Array.isArray(t.timeline)?t.timeline:[]).slice().sort((a,b)=>new Date(a.at)-new Date(b.at));
       const history=Array.from({length:maxEvents},(_,i)=>{const item=events[i];return item?[item.action,excelDate(item.at),item.actor,item.detail]:['','','','']}).flat();
-    return [requestLabels[requestType(t)],t.code,t.origin==='historical'?t.createdAt:excelDate(t.createdAt),commercialName(t),t.pdv,t.client,t.country,t.description,statusLabel(t.status),requestType(t)==='EDC'?editOutcome(t):t.applies,t.tipology,t.area,t.analystName||personName('validators',t.validatorPersonId),t.redigitType,t.fieldRedigitatorName||personName('redigitators',t.redigitatorPersonId),t.auditOriginal,t.audit,t.response,t.verifyComment,t.origin==='historical'?t.closedAt:excelDate(t.closedAt),t.support,t.redigitNotes,t.feedback?(t.feedback.ok?'Sí':'No'):'',t.feedback?.comment,t.origin==='historical'?'Histórico (Excel)':'Plataforma',t.reportingMonth,t.excelMonth,t.correction?.patch?.reportingMonth?'Manual':t.monthSource,t.sourceRow,t.sourceId,t.excelStudy,t.excelCountry,t.auditData?.nombre_usuario,t.auditData?.Validador,t.auditData?.ciudad,t.auditData?.region,t.hasManualData?'Sí':'No',t.dataIssues?.join(' · '),t.auditSource,t.matchStatus,t.studySource,t.auditData?.coordinador,t.auditData?.comuna,t.externalTicketId,t.receivedAt?new Date(t.receivedAt).toLocaleString('es-CO',{timeZone:'America/Bogota'}):'',...history].map(clean);
+    return [requestLabels[requestType(t)],t.code,t.origin==='historical'?t.createdAt:excelDate(t.createdAt),commercialName(t),t.pdv,t.client,t.country,t.description,ticketStatusLabel(t),requestType(t)==='EDC'?editOutcome(t):t.applies,t.tipology,t.area,t.analystName||personName('validators',t.validatorPersonId),t.redigitType,t.fieldRedigitatorName||personName('redigitators',t.redigitatorPersonId),t.auditOriginal,t.audit,t.response,t.verifyComment,t.origin==='historical'?t.closedAt:excelDate(t.closedAt),t.support,t.redigitNotes,t.feedback?(t.feedback.ok?'Sí':'No'):'',t.feedback?.comment,t.origin==='historical'?'Histórico (Excel)':'Plataforma',t.reportingMonth,t.excelMonth,t.correction?.patch?.reportingMonth?'Manual':t.monthSource,t.sourceRow,t.sourceId,t.excelStudy,t.excelCountry,t.auditData?.nombre_usuario,t.auditData?.Validador,t.auditData?.ciudad,t.auditData?.region,t.hasManualData?'Sí':'No',t.dataIssues?.join(' · '),t.auditSource,t.matchStatus,t.studySource,t.auditData?.coordinador,t.auditData?.comuna,t.externalTicketId,t.receivedAt?new Date(t.receivedAt).toLocaleString('es-CO',{timeZone:'America/Bogota'}):'',...history].map(clean);
     });
     const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet([headers,...rows],{cellDates:true,dateNF:'dd/mm/yyyy hh:mm:ss'});
     ws['!cols']=headers.map(header=>({wch:header.includes('detalle')||['Descripción','Respuesta','Verificación final','Notas de redigitación','Comentario de retroalimentación'].includes(header)?55:header.includes('fecha')||header.includes('hora')?23:header.includes('responsable')?30:header==='Radicado'?23:header==='ID PDV'||header.includes('auditoría')?21:20}));
@@ -318,7 +327,7 @@ window.PQRReports = (() => {
   const requesterOptions = tickets => [...new Set(tickets.map(internalRequester))].sort((a,b)=>a.localeCompare(b,'es')).map(name=>[name,name]);
   function internalListFilters(tickets,filters={}) {
     const select=(key,label,values)=>multipleFilter('redigitator',key,label,values,filters[key]);
-    const statuses=[...new Set(tickets.map(t=>t.status).filter(Boolean))].sort().map(value=>[value,statusLabel(value)]);
+    const statuses=statusOptions(tickets);
     return `<section class="card manager-global-filters" aria-label="Filtros de solicitudes internas">${select('type','Tipo de solicitud',Object.entries(requestLabels))}${multipleStatusFilter('redigitator',statuses,filters.status)}${select('requester','Comercial / solicitante',requesterOptions(tickets))}<div><button class="ghost" data-action="reset-redigitator-filters">Limpiar filtros</button><small role="status">${fmt(filterTickets(tickets,filters).length)} de ${fmt(tickets.length)} solicitudes</small></div></section>`;
   }
   function statusValues(value) { return Array.isArray(value)?value:value&&value!=='all'?[value]:[]; }
@@ -342,10 +351,10 @@ window.PQRReports = (() => {
   const filterLabel=value=>Array.isArray(value)?value.join(', '):value&&value!=='all'?value:'Todos';
   function listFilters(tickets,staff,filters={},options={}) {
     const select=(key,label,values)=>multipleFilter('analyst',key,label,values,filters[key]);
-    const values=field=>[...new Set(tickets.map(t=>t[field]).filter(Boolean))].sort().map(v=>[v,v]);
+    const values=field=>field==='status'?statusOptions(tickets):[...new Set(tickets.map(t=>t[field]).filter(Boolean))].sort().map(v=>[v,v]);
     const months=[...new Set(tickets.map(t=>t.reportingMonth||String(t.createdAt||'').slice(0,7)).filter(Boolean))].sort().reverse().map(v=>[v,v]);
     const analysts=[...new Map(tickets.map(t=>[t.analystName||t.validatorPersonId,t.analystName||staff.validators?.find(v=>v.id===t.validatorPersonId)?.name]).filter(([id,name])=>id&&name)).entries()];
     return `<section class="card manager-global-filters" aria-label="Filtros de Analistas">${select('country','País',values('country'))}${select('study','Estudio',values('client'))}${select('month','Mes',months)}${select('origin','Origen',[['historical','Histórico (Excel)'],['platform','Plataforma']])}${select('type','Tipo de solicitud',Object.entries(requestLabels))}${options.scope==='internal'?multipleStatusFilter('analyst',values('status'),filters.status):select('status','Estado',values('status').map(([v])=>[v,statusLabel(v)]))}${select('analyst','Analista de PQR',analysts)}${showRequester(tickets,options)?select('requester','Comercial / solicitante',requesterOptions(tickets)):''}<div><button class="ghost" data-action="reset-analyst-filters">Limpiar filtros</button><small role="status">${fmt(filterTickets(tickets,filters).length)} de ${fmt(tickets.length)} solicitudes</small></div><p class="sub full">Los filtros y contadores corresponden a tu bandeja de PQR. Mes = fecha de radicación; el mes de Ola y los históricos de Excel se consultan en Gerencia. Las redigitaciones directas y ediciones se atienden en Redigitación.</p></section>`;
   }
-  return {multipleFilter,filterLabel,statusLabel,statusValues,toggleStatus,summarize,filterTickets,monthlyTrend,render,listFilters,internalListFilters,pdf,excelSummary,excelCases};
+  return {multipleFilter,filterLabel,statusLabel,ticketStatusLabel,statusValues,toggleStatus,summarize,filterTickets,monthlyTrend,render,listFilters,internalListFilters,pdf,excelSummary,excelCases};
 })();

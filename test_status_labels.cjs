@@ -23,7 +23,7 @@ const reports = context.PQRReports;
 test('etiqueta nueva sin cambiar los estados internos ni las acciones', () => {
   assert.equal(reports.statusLabel(ticket.status), 'En revisión');
   for (const status of ['Cerrado', 'No Aplica', 'Pendiente de Verificación', 'En revisión']) assert.equal(reports.statusLabel(status), status);
-  assert.match(context.badge(ticket.status), />En revisión<\/span>/);
+  assert.match(context.badge(ticket), />En revisión<\/span>/);
   assert.match(context.ticketActions(ticket, 'validador'), /Reasignar/);
   assert.match(context.ticketActions(ticket, 'validador'), /Dictaminar/);
   assert.equal(reports.summarize([ticket]).statuses[0].name, 'En Validación');
@@ -51,4 +51,22 @@ test('Excel y PDF usan la misma etiqueta visible', () => {
   reports.pdf([ticket], [], {});
   assert.ok(pdfText.includes('En revisión'));
   assert.ok(!pdfText.includes('En Validación'));
+});
+
+test('pending editions are distinguishable in the badge, filter, Excel and PDF', () => {
+  const edit = {...ticket,id:'edit',requestType:'EDC',status:'Pendiente de Redigitación',editCompleted:true};
+  const declined = {...edit,id:'no',editCompleted:false};
+  const pending = {...edit,id:'pending',editCompleted:null};
+  const redigit = {...ticket,id:'redigit',requestType:'RDG',status:'Pendiente de Redigitación'};
+  const cases=[edit,declined,pending,redigit];
+  assert.match(context.badge(edit), /Pendiente de edición/);
+  assert.match(context.badge(redigit), /Pendiente de Redigitación/);
+  assert.equal(reports.filterTickets(cases,{status:'Pendiente de edición'}).length,3);
+  assert.equal(reports.filterTickets(cases,{status:'Pendiente de Redigitación'}).length,1);
+  assert.match(reports.render(cases,[],{}), />50\s*%<\/td>/);
+  reports.excelCases(cases,[],{});
+  const rows=sheets.at(-1);
+  assert.equal(rows[1][rows[0].indexOf('Estado')], 'Pendiente de edición');
+  reports.pdf(cases,[],{});
+  assert.ok(pdfText.some(text=>/^50\s*%$/.test(text)));
 });

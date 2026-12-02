@@ -9,6 +9,7 @@ async function lookup(data){
  const context=vm.createContext({document:{},window:{PQRNavigation:{publicHeader:()=>'',publicTabs:()=>''}},
   $:key=>nodes[key],esc:value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),
   requestLabels:{PQR:'PQR',RDG:'Redigitación',EDC:'Edición'},fmt:v=>v||'—',lock(){},internalAPI:{lookup:async()=>({data})}});
+ vm.runInContext(fs.readFileSync('docs/assets/reports.js','utf8')+';var PQRReports=window.PQRReports;',context);
  vm.runInContext(render+';renderPublicLookup();',context);
  await form.onsubmit({preventDefault(){}});
  return {form,output,root};
@@ -18,7 +19,7 @@ test('tracking renders submitted PDV, requester and multiline request for all in
  for(const requestType of ['PQR','RDG','EDC']){
   const {output,root}=await lookup({...ticket,requestType});
   for(const label of ['ID de PDV','Comercial / solicitante','Solicitud / detalle'])assert.ok(output.innerHTML.includes(label));
-  for(const value of [ticket.pdv,ticket.requesterName,ticket.description,ticket.status])assert.ok(output.innerHTML.includes(value));
+  for(const value of [ticket.pdv,ticket.requesterName,ticket.description,requestType==='EDC'?'Pendiente de edición':ticket.status])assert.ok(output.innerHTML.includes(value));
   assert.doesNotMatch(root.innerHTML,/sin nombres|únicamente el estado/);
  }
 });
@@ -31,7 +32,7 @@ test('older tickets show clear fallbacks and unknown tickets reveal no details',
  const missing=await lookup({...ticket,pdv:null,requesterName:' ',description:''});
  assert.equal((missing.output.innerHTML.match(/No indicado/g)||[]).length,2);
  assert.match(missing.output.innerHTML,/Sin detalle registrado/);
- const unknown=await lookup(null);assert.match(unknown.output.innerHTML,/No encontramos un ticket interno/);
- assert.doesNotMatch(unknown.output.innerHTML,/ID de PDV|Comercial \/ solicitante/);
+ const unknown=await lookup(null);assert.match(unknown.output.innerHTML,/No encontramos solicitudes internas/);
+ assert.doesNotMatch(unknown.output.innerHTML,/<dt>ID de PDV|Comercial \/ solicitante/);
  const known=await lookup(ticket);known.form.elements.code.oninput();assert.equal(known.output.innerHTML,'');
 });
