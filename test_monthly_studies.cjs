@@ -27,9 +27,9 @@ test('filtro solo ofrece tres estudios; ambos paneles muestran el evolutivo',()=
  const tickets=[h.resolve(base,{})];
  for(const view of ['overview','details','pending']){
    const html=r.render(tickets,[],{}, {view});
-   const filter=html.match(/<select id="manager-study-filter">(.*?)<\/select>/s)[1];
-   assert.equal((filter.match(/<option /g)||[]).length,4);
-   for(const name of ['KO moderno','KO tradicional','Lindley'])assert.ok(filter.includes(`>${name}</option>`));
+   const filter=html.match(/<details class="status-multiselect" id="manager-study-filter">(.*?)<\/details>/s)[1];
+   assert.equal((filter.match(/type="checkbox"/g)||[]).length,4);
+   for(const name of ['KO moderno','KO tradicional','Lindley'])assert.ok(filter.includes(`<span>${name}</span>`));
    assert.ok(!filter.includes('KO PA'));
    if(view!=='pending'){assert.match(html,/Evolutivo mensual de PQR/);assert.match(html,/Sin dictamen/);assert.match(html,/aria-label="Evolutivo mensual/);}
  }

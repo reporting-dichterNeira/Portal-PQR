@@ -32,7 +32,8 @@ test('The menu has three named actions and changing profile cannot expose the ad
  assert.match(html,/Analistas de PQR/);assert.match(html,/Redigitación/);assert.match(html,/Gerencia/);
  assert.doesNotMatch(html,/Administración|data-profile="admin"/);
  const source=fs.readFileSync('docs/assets/production.js','utf8');
- assert.ok(source.indexOf("selectedIdentity.role==='universal'")<source.indexOf("db.from('pqr_tickets')"));
+ const ticketRead=source.indexOf("readAll('pqr_tickets'");
+ assert.ok(ticketRead>=0&&source.indexOf("selectedIdentity.role==='universal'")<ticketRead);
  assert.match(source,/universal-menu/);assert.match(source,/Cambiar perfil/);
  assert.match(source,/version!==loadVersion/);
 });

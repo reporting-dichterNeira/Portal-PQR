@@ -299,7 +299,7 @@
       db.from('pqr_profiles').select('id,username,name,role,active,field_country').order('name'),
       db.from('pqr_staff').select('*').order('name'),
       db.from('pqr_tips').select('name,suggested_area').order('name'),
-      db.from('pqr_tickets').select('id,deleted_at,updated_at,data').order('created_at', { ascending: false }),
+      readAll('pqr_tickets','id,deleted_at,updated_at,created_at,data').then(data=>({data:data.sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)||a.id.localeCompare(b.id))})),
       db.from('pqr_notifications').select('*').order('created_at', { ascending: false }).limit(100),
       db.from('pqr_contact_emails').select('profile_id,email').order('email'),
     ]);
