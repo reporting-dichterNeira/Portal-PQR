@@ -10,3 +10,20 @@ test('cuenta el tipo de solicitud, incluidos tipos heredados y filtros',()=>{
  const all=report.summarize(cases);assert.equal(all.total,3);assert.equal(all.pqr,1);assert.equal(all.redigitations,1);assert.equal(all.edits,1);
  const filtered=report.summarize(report.filterTickets(cases,{country:'Guatemala'}));assert.equal(filtered.total,2);assert.equal(filtered.pqr,1);assert.equal(filtered.redigitations,1);assert.equal(filtered.edits,0);
 });
+test('reconciles original and current types, distinguishes editions from actual redigitation',()=>{
+ const cases=[
+  {code:'RDG-INT-2026-0010',requestType:'EDC',status:'Cerrado',editCompleted:false,redigitAt:'2026-11-10',redigitatorPersonId:'a'},
+  {code:'EDC-INT-2026-0011',requestType:'EDC',status:'Cerrado',editCompleted:true,redigitAt:'2026-11-10',redigitatorPersonId:'a'},
+  {code:'EDC-INT-2026-0012',requestType:'EDC',status:'Pendiente de Redigitación'},
+  {code:'PQR-INT-2026-0013',requestType:'PQR',status:'Pendiente de Verificación',applies:'Aplica',audit:'123',redigitatorPersonId:'a'},
+  {code:'PQR-INT-2026-0014',requestType:'RDG',originalRequestType:'PQR',status:'Pendiente de Redigitación'},
+  {code:'PQR-INT-2026-0015',requestType:'PQR',status:'No Aplica',applies:'No Aplica'}
+ ];
+ const s=report.summarize(cases,[],{redigitators:[{id:'a',name:'Validación'}]});
+ const types=Array.from(s.byType,row=>[row.type,row.received,row.current,row.yes,row.no,row.unanswered]);
+ assert.deepEqual(types,[['PQR',3,2,1,1,0],['RDG',1,1,0,0,1],['EDC',2,3,1,1,1]]);
+ assert.equal(s.redigitationTotal,2);assert.equal(s.pqrToRedigit,1);
+ const operator=s.redigitators.find(row=>row.name==='Validación');
+ assert.equal(operator.completed,1);assert.equal(operator.editsAnswered,2);
+ assert.equal(s.redigitators.reduce((sum,row)=>sum+row.assigned,0),5);
+});
