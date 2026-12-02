@@ -10,11 +10,6 @@ window.PQRReports = (() => {
   const ticketStatusLabel = ticket => statusLabel(ticketStatus(ticket));
   const statusOptions = tickets => [...new Set(tickets.map(ticketStatus).filter(Boolean))].sort().map(v=>[v,statusLabel(v)]);
   const requestLabels = {PQR:'PQR',RDG:'Redigitación',EDC:'Edición'};
-  function intakeType(ticket){
-    if(Object.hasOwn(requestLabels,ticket.originalRequestType))return ticket.originalRequestType;
-    // Older changes of type kept the initial radicado without recording originalRequestType.
-    return ticket.code?.match(/^(PQR|RDG|EDC)-(?:INT-)?[0-9]{4}-/)?.[1] || requestType(ticket);
-  }
   const needsRedigitation = ticket => requestType(ticket)==='RDG' ||
     (requestType(ticket)==='PQR' && Boolean(ticket.redigitRequestedAt || ticket.redigitAssignedAt ||
       ticket.redigitAt || ticket.audit || ['Pendiente de Redigitación','Pendiente de Verificación',
@@ -94,7 +89,7 @@ window.PQRReports = (() => {
       const outcome=type==='EDC'?editOutcome:ticket=>ticket.applies;
       const yes=current.filter(ticket=>outcome(ticket)==='Aplica').length;
       const no=current.filter(ticket=>['No Aplica','No aplica'].includes(outcome(ticket))).length;
-      return {type,label:requestLabels[type],received:tickets.filter(ticket=>intakeType(ticket)===type).length,
+      return {type,label:requestLabels[type],
         current:current.length,yes,no,unanswered:current.length-yes-no};
     });
     const redigitationCases=tickets.filter(needsRedigitation);
@@ -143,7 +138,7 @@ window.PQRReports = (() => {
     const redigitators=[...byOperator.values()].map(row=>({...row,assigned:row.redigitations+row.edits}))
       .sort((a,b)=>b.assigned-a.assigned||a.name.localeCompare(b.name,'es'));
     return {
-      byType,redigitToEdition:tickets.filter(t=>intakeType(t)==='RDG'&&requestType(t)==='EDC').length,
+      byType,
       redigitationTotal:redigitationCases.length,pqrToRedigit:redigitationCases.filter(t=>requestType(t)==='PQR').length,
       total:tickets.length,open,pending,managedOpen,closed:closed.length,decided:decided.length,aplica,noAplica,
       pqr:tickets.filter(t=>requestType(t)==='PQR').length, redigitations:tickets.filter(t=>requestType(t)==='RDG').length, edits:tickets.filter(t=>requestType(t)==='EDC').length,
@@ -218,19 +213,23 @@ window.PQRReports = (() => {
       <section class="card manager-card"><div class="card-heading"><div><h2>Detalle de solicitudes</h2><small id="dashboard-filter-count">${fmt(selected.length)} de ${fmt(selected.length)} casos</small></div><small>Estado y demás filtros: panel superior</small></div><div class="table-wrap"><table class="table manager-table"><thead><tr><th>Radicado</th>${withRequester?'<th>Comercial / solicitante</th>':''}<th>Cliente</th><th>País</th><th>Estado</th><th>Dictamen</th><th>Auditoría</th></tr></thead><tbody>${recent.map(t=>`<tr data-case-status="${escapeHtml(t.status)}"><td>${escapeHtml(t.code)}<div class="actions"><button class="ghost" data-action="complete-data" data-id="${escapeHtml(t.id)}">${t.hasManualData?'Editar datos':'Corregir datos'}</button>${t.manualEntry&&t.createdBy===filters.currentUserId?`<button class="secondary" data-action="edit-manual-pqr" data-id="${escapeHtml(t.id)}">Editar radicación</button>`:''}</div>${t.externalTicketId?`<small>Ticket de origen: ${escapeHtml(t.externalTicketId)}</small>`:''}<small>${escapeHtml(asDate(t.createdAt))}</small></td>${withRequester?requesterCell(t):''}<td>${escapeHtml(t.client)}</td><td>${escapeHtml(t.country)}</td><td>${escapeHtml(ticketStatusLabel(t))}</td><td>${escapeHtml(requestType(t)==='EDC'?editOutcome(t):t.applies||(requestType(t)==='RDG'?'Redigitación directa':'Pendiente'))}</td>${window.PQRAudits?.cell(t,filters.auditLookup)||'<td>Sin consultar</td>'}</tr>`).join('')||`<tr><td colspan="${withRequester?7:6}">Aún no hay solicitudes radicadas.</td></tr>`}</tbody></table></div></section>`;
   }
 
-  const typeHeaders=['Tipo de solicitud','Al radicar','Tipo actual','Aplica','% aplica','No aplica','Sin resultado'];
+  const typeHeaders=['Tipo de solicitud actual','Total','Aplica','% aplica','No aplica','Sin resultado'];
   const outcomeNote='Edición: Aplica si se realizó el cambio. No aplica si se confirmó que no se editó.';
   const percentNote='% aplica = Aplica / (Aplica + No aplica).';
   function applyRate(row){
     const answered=row.yes+row.no;
     return answered?row.yes/answered:null;
   }
+  function applyRateLabel(row){
+    const rate=applyRate(row);
+    return rate===null?'—':new Intl.NumberFormat('es-CO',{style:'percent',maximumFractionDigits:1}).format(rate);
+  }
   function typeValues(row){
-    return [row.label,fmt(row.received),fmt(row.current),...(row.type==='RDG'?
-      ['—','—','—','—']:[fmt(row.yes),applyRate(row)===null?'—':new Intl.NumberFormat('es-CO',{style:'percent',maximumFractionDigits:1}).format(applyRate(row)),fmt(row.no),fmt(row.unanswered)])];
+    return [row.label,fmt(row.current),...(row.type==='RDG'?
+      ['—','—','—','—']:[fmt(row.yes),applyRateLabel(row),fmt(row.no),fmt(row.unanswered)])];
   }
   function redigitationNote(s){
-    return `Casos del flujo de redigitación: ${fmt(s.redigitationTotal)} (${fmt(s.redigitations)} de tipo Redigitación y ${fmt(s.pqrToRedigit)} PQR remitidas). ${fmt(s.redigitToEdition)} redigitaciones de origen pasaron a edición.`;
+    return `Casos del flujo de redigitación: ${fmt(s.redigitationTotal)} (${fmt(s.redigitations)} de tipo Redigitación y ${fmt(s.pqrToRedigit)} PQR remitidas).`;
   }
   function operationNote(s){
     return `Gestión de Redigitación y Edición: ${fmt(s.operation.assigned)} asignados, ${fmt(s.operation.answered)} atendidos y ${fmt(s.operation.closed)} cerrados.`;
@@ -241,7 +240,7 @@ window.PQRReports = (() => {
     return `<section class="card manager-card"><div class="card-heading"><h2>Solicitudes y resultados por tipo</h2></div>
       <div class="table-wrap"><table class="table manager-table"><thead><tr>${typeHeaders.map(label=>`<th scope="col">${label}</th>`).join('')}</tr></thead>
       <tbody>${rowHtml}</tbody></table></div>
-      <p class="sub">«Al radicar» usa el tipo original o el prefijo del radicado. Los resultados corresponden al tipo actual. ${outcomeNote} ${percentNote}</p>
+      <p class="sub">${outcomeNote} ${percentNote}</p>
       <p><strong>${operationNote(s)}</strong></p><p>${redigitationNote(s)}</p></section>`;
   }
 
@@ -263,7 +262,7 @@ window.PQRReports = (() => {
     kpi(cardX[3],59,cardW,'Sin gestión',fmt(s.pending),'Pendientes',pink);
     kpi(cardX[4],59,cardW,'Requieren redigitación',fmt(s.redigitationTotal),'Incluye PQR remitidas',blue);
     panel(16,94,265,86);
-    const columns=[22,91,129,165,200,235,275];
+    const columns=[22,106,148,189,231,275];
     doc.setFont('helvetica','bold');doc.setFontSize(11);doc.setTextColor(...ink);
     doc.text('Solicitudes y resultados por tipo',22,104);
     doc.setFontSize(8);
@@ -275,10 +274,9 @@ window.PQRReports = (() => {
       typeValues(row).forEach((value,i)=>doc.text(value==='—'?'-':value,columns[i],y,{align:i?'right':'left'}));
     });
     doc.setFontSize(8);doc.setTextColor(...muted);
-    doc.text('Al radicar: tipo original o prefijo del radicado. Resultados: tipo actual.',22,151);
-    doc.text(fit(outcomeNote+' '+percentNote,253,8),22,158);
-    doc.text(fit(operationNote(s),253,8),22,165);
-    doc.text(fit(redigitationNote(s),253,8),22,172);
+    doc.text(fit(outcomeNote+' '+percentNote,253,8),22,151);
+    doc.text(fit(operationNote(s),253,8),22,159);
+    doc.text(fit(redigitationNote(s),253,8),22,167);
     doc.addPage();header('Indicadores detallados',2);
     barPanel(16,60,130,73,'Estado de los casos',statusRows(s.statuses),blue);
     barPanel(151,60,130,73,'Tipologías frecuentes',s.tipologies,cyan);
@@ -298,7 +296,7 @@ window.PQRReports = (() => {
     const s=summarize(tickets,users,staff),rows=[
       ['Portal PQR - Resumen de gestión'],['Generado',new Date().toLocaleString('es-CO')],['Mes de auditoría',filterLabel(filters.month)],['Origen',filterLabel(filters.origin)],['País',filterLabel(filters.country)],['Estudio',filterLabel(filters.study)],[],
       ['Indicador','Valor'],['Solicitudes radicadas',s.total],['En gestión',s.open],['Cerradas',s.closed],['Aplican',s.aplica],['No aplican',s.noAplica],['Pendientes de redigitación',s.redigit],['Pendientes de verificación',s.verification],['Con área adjudicable',s.adjudicable],['Tiempo medio de cierre (horas)',s.avgClosure??'Sin cierres'],[],
-      ['Tipología','Casos'],...s.tipologies.map(x=>[x.name,x.count]),[],['Área adjudicable','Casos'],...s.areas.map(x=>[x.name,x.count]),[],['Estado','Casos'],...s.statuses.map(x=>[statusLabel(x.name),x.count]),[],['Analista de PQR','Asignadas','Dictaminadas','Cerradas'],...s.validators.map(v=>[v.name,v.assigned,v.decided,v.closed]),[],typeHeaders,...s.byType.map(r=>[r.label,r.received,r.current,...(r.type==='RDG'?['','','','']:[r.yes,typeValues(r)[4],r.no,r.unanswered])]),[redigitationNote(s)],[operationNote(s)],[outcomeNote],[percentNote],[],['Redigitador','Casos de redigitación','Redigitadas','Ediciones','Ediciones respondidas','Cerradas'],...s.redigitators.map(v=>[v.name,v.redigitations,v.completed,v.edits,v.editsAnswered,v.closed])
+      ['Tipología','Casos'],...s.tipologies.map(x=>[x.name,x.count]),[],['Área adjudicable','Casos'],...s.areas.map(x=>[x.name,x.count]),[],['Estado','Casos'],...s.statuses.map(x=>[statusLabel(x.name),x.count]),[],['Analista de PQR','Asignadas','Dictaminadas','Cerradas'],...s.validators.map(v=>[v.name,v.assigned,v.decided,v.closed]),[],typeHeaders,...s.byType.map(r=>[r.label,r.current,...(r.type==='RDG'?['','','','']:[r.yes,applyRateLabel(r),r.no,r.unanswered])]),[redigitationNote(s)],[operationNote(s)],[outcomeNote],[percentNote],[],['Redigitador','Casos de redigitación','Redigitadas','Ediciones','Ediciones respondidas','Cerradas'],...s.redigitators.map(v=>[v.name,v.redigitations,v.completed,v.edits,v.editsAnswered,v.closed])
     ];
     const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:36},{wch:20},{wch:19},{wch:16}];XLSX.utils.book_append_sheet(wb,ws,'Resumen');XLSX.writeFile(wb,`PQR_resumen_${new Date().toISOString().slice(0,10)}.xlsx`);
   }
