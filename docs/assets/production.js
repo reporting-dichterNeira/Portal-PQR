@@ -1115,7 +1115,7 @@
         const filter = managerState;
         let cases = PQRReports.filterTickets(managerTickets(), filter);
         if(filter.view==='pending')cases=cases.filter(t=>t.dataIssues.length);
-        if (type === 'export-pdf') PQRReports.pdf(cases, state.users, state.staff, filter);
+        if (type === 'export-pdf') PQRReports.pdf(cases, state.users, state.staff, {...filter,scope:workspace});
         if (type === 'export-summary') PQRReports.excelSummary(cases, state.users, state.staff,filter);
         if (type === 'export-cases') PQRReports.excelCases(cases, state.users, state.staff);
       }
